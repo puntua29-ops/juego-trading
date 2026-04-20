@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Academy Game - Edición Experto</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .fade-in { animation: fadeIn 0.4s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .shake { animation: shake 0.5s; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        .bg-grid { background-image: linear-gradient(to right, #1f2937 1px, transparent 1px), linear-gradient(to bottom, #1f2937 1px, transparent 1px); background-size: 20px 20px; }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100 font-sans h-screen flex justify-center items-center overflow-hidden">
+
+    <div id="app" class="w-full max-w-lg h-full max-h-[900px] bg-gray-900 shadow-2xl relative flex flex-col border-x border-gray-800">
+        <!-- UI Container -->
+    </div>
+
+    <script>
+        // ==========================================
+        // SISTEMA DE AUDIO
+        // ==========================================
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playTone(freq, type, duration, vol = 0.1) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function soundSuccess() { initAudio(); playTone(523.25, 'sine', 0.1, 0.1); setTimeout(() => playTone(659.25, 'sine', 0.2, 0.1), 100); }
+        function soundError() { initAudio(); playTone(150, 'sawtooth', 0.3, 0.1); setTimeout(() => playTone(100, 'sawtooth', 0.4, 0.1), 150); }
+        function soundClick() { initAudio(); playTone(800, 'sine', 0.05, 0.05); }
+
+        // ==========================================
+        // BASE DE DATOS DE NIVELES (6 Niveles x 10 Preguntas)
+        // ==========================================
+        const courseData = [
+            {
+                title: "Nivel 1: Conceptos Básicos y Velas",
+                lesson: "Aprenderás a leer la información básica del mercado. Las velas japonesas muestran quién domina: Toros (Verde/Compradores) u Osos (Rojo/Vendedores).",
+                questions: [
+                    { q: "¿Qué significa una vela verde grande ('Elefante')?", opts: ["Fuerza vendedora", "Fuerza compradora (Toros)", "Mercado cerrado"], ans: 1, exp: "Un cuerpo verde grande indica que los compradores tomaron el control desde la apertura hasta el cierre." },
+                    { q: "¿Qué significa una vela roja grande?", opts: ["Miedo y fuerza vendedora (Osos)", "Rebote inminente", "Toma de ganancias de compradores"], ans: 0, exp: "El color rojo indica que el precio cerró por debajo de su apertura. Los vendedores dominan." },
+                    { q: "¿Qué es el 'Cuerpo' de una vela?", opts: ["La línea fina que sobresale", "La diferencia entre la apertura y el cierre", "El volumen de transacciones"], ans: 1, exp: "El cuerpo sólido muestra la distancia real entre el precio al que abrió y al que cerró." },
+                    { q: "Si el precio abre a $100 y cierra a $105, ¿de qué color será la vela?", opts: ["Roja", "Verde", "Gris"], ans: 1, exp: "Como el cierre es mayor que la apertura, el precio subió, formando una vela verde." },
+                    { q: "Si el precio abre a $50 y cierra a $45, ¿de qué color será?", opts: ["Roja", "Verde", "No tiene color"], ans: 0, exp: "Cierre menor que la apertura significa caída del precio, por ende, vela roja." },
+                    { q: "Ves 3 velas verdes consecutivas creciendo en tamaño. ¿Qué indica?", opts: ["Agotamiento comprador", "Momentum y fuerza alcista", "Cambio de tendencia a bajista"], ans: 1, exp: "Velas verdes consecutivas y crecientes confirman un fuerte momentum de los Toros." },
+                    { q: "Una vela con un cuerpo extremadamente pequeño (casi una línea) se llama:", opts: ["Elefante", "Doji (Indecisión)", "Martillo"], ans: 1, exp: "Un Doji ocurre cuando la apertura y el cierre son casi iguales. Muestra empate entre toros y osos." },
+                    { q: "Aparece una gran vela roja que 'envuelve' completamente a la pequeña vela verde anterior. Esto es:", opts: ["Un patrón envolvente bajista", "Una señal de continuación alcista", "Un error del gráfico"], ans: 0, exp: "Es una señal de que los vendedores han absorbido toda la fuerza de los compradores." },
+                    { q: "Aparece una gran vela verde que cubre a la vela roja anterior. ¿Qué haces?", opts: ["Comprar PUT (Apostar a la baja)", "Considerar comprar CALL (Apostar al alza)", "Vender todo"], ans: 1, exp: "Es un patrón envolvente alcista, señal de que los Toros retomaron el control." },
+                    { q: "¿Por qué Alejandro Cardona busca 'Velas Elefante'?", opts: ["Porque son bonitas", "Porque indican entrada de dinero institucional", "Porque siempre aparecen a las 12 PM"], ans: 1, exp: "Las velas de gran volumen y tamaño representan a los grandes fondos moviendo el mercado." }
+                ]
+            },
+            {
+                title: "Nivel 2: Las Mechas y los Rechazos",
+                lesson: "Las mechas (las líneas que sobresalen del cuerpo) son huellas que deja el precio. Muestran rechazo y zonas donde entró la fuerza contraria.",
+                questions: [
+                    { q: "¿Qué indica una mecha inferior muy larga?", opts: ["Rechazo a precios bajos (Entraron compradores)", "Rechazo a precios altos", "Falta de liquidez"], ans: 0, exp: "El precio bajó, pero los compradores lo empujaron fuertemente hacia arriba." },
+                    { q: "¿Qué indica una mecha superior muy larga?", opts: ["Que el precio seguirá subiendo", "Rechazo a precios altos (Entraron vendedores)", "Indecisión neutral"], ans: 1, exp: "El precio intentó subir, pero los vendedores lo aplastaron hacia abajo." },
+                    { q: "Una vela con cuerpo pequeño arriba y mecha larga abajo se conoce como:", opts: ["Estrella Fugaz", "Martillo", "Elefante"], ans: 1, exp: "El Martillo es un poderoso patrón de reversión alcista si se da en un soporte." },
+                    { q: "Ves una vela roja cayendo hacia un soporte fuerte, pero cierra dejando una enorme mecha inferior. ¿Qué significa?", opts: ["Rompimiento inminente del soporte", "Trampa bajista, los toros defendieron la zona", "Fin del mercado"], ans: 1, exp: "La mecha larga en soporte es la confirmación visual de que no dejaron caer más el precio." },
+                    { q: "El precio sube fuerte y forma una vela verde, pero la siguiente vela tiene una mecha gigante por arriba. ¿Qué advierte?", opts: ["Fuerza alcista continua", "Posible agotamiento y rechazo de los osos", "Hora de comprar más CALL"], ans: 1, exp: "Esa mecha superior es la primera señal de que los vendedores están tomando el control." },
+                    { q: "Si encuentras un 'Doji' (cuerpo pequeño) con mechas largas arriba y abajo. ¿Qué refleja?", opts: ["Fuerte tendencia", "Batalla intensa sin un ganador claro (Volatilidad)", "Garantía de subida"], ans: 1, exp: "Mucha volatilidad pero el precio cerró donde abrió. Indecisión extrema." },
+                    { q: "¿Qué debes hacer si ves una ruptura de un nivel, pero la vela cierra regresando y dejando una larga mecha?", opts: ["Entrar a favor de la ruptura", "Tener cuidado, fue un 'Falso Rompimiento'", "Ignorarlo"], ans: 1, exp: "Los falsos rompimientos atrapan a los novatos. La mecha te avisa de la trampa." },
+                    { q: "En la primera vela de las 9:30 AM se forma una mecha gigante hacia arriba y abajo. ¿Por qué?", opts: ["Es normal, alta volatilidad de apertura", "El broker falló", "Noticias de última hora"], ans: 0, exp: "La apertura genera choques de órdenes. Por eso es mejor esperar a que se estabilice." },
+                    { q: "Para considerar válido un 'Martillo', ¿dónde debe formarse?", opts: ["En la mitad de la nada", "Al final de una tendencia bajista o en un soporte", "En el punto más alto del día"], ans: 1, exp: "Un patrón de reversión alcista solo tiene sentido si el precio venía cayendo." },
+                    { q: "La psicología detrás de una mecha superior larga es:", opts: ["'El precio subió, pero el miedo a perder ganancias hizo que todos vendieran'", "'Todos quieren comprar'", "'El mercado está dormido'"], ans: 0, exp: "Refleja presión de venta. Los osos tomaron el control en esa zona alta." }
+                ]
+            },
+            {
+                title: "Nivel 3: Identificando Tendencias",
+                lesson: "El mercado puede hacer tres cosas: subir, bajar o ir de lado. Identificar la tendencia te dirá en qué dirección debes operar.",
+                questions: [
+                    { q: "¿Cómo se define una Tendencia Alcista?", opts: ["Bajos más bajos", "Altos más altos y Bajos más altos", "Línea recta"], ans: 1, exp: "El precio sube en forma de escalera, haciendo picos y valles cada vez más altos." },
+                    { q: "¿Cómo se define una Tendencia Bajista?", opts: ["Altos más bajos y Bajos más bajos", "Movimiento lateral", "Altos más altos"], ans: 0, exp: "Es una escalera descendente. Cada rebote hacia arriba es más débil que el anterior." },
+                    { q: "¿Qué es una Tendencia Lateral (Rango o Consolidación)?", opts: ["Sube sin parar", "Se mueve rebotando entre un piso y un techo claro", "Cae en picada"], ans: 1, exp: "El mercado descansa. No hay fuerza clara ni para arriba ni para abajo." },
+                    { q: "¿Cuál es la regla de oro en tendencias según A. Cardona?", opts: ["Comprar siempre PUT", "Operar siempre A FAVOR de la tendencia", "Operar contra la tendencia para ganar más"], ans: 1, exp: "La tendencia es tu amiga. Ir en contra es como nadar contra la corriente." },
+                    { q: "¿Qué son los Soportes?", opts: ["Zonas abajo ('pisos') donde el precio rebota al alza", "Líneas de colores", "Zonas arriba donde el precio cae"], ans: 0, exp: "Son niveles de precio donde los compradores consideran que el activo está 'barato'." },
+                    { q: "¿Qué son las Resistencias?", opts: ["Líneas invisibles", "Zonas abajo donde el precio rebota", "Zonas arriba ('techos') donde el precio es rechazado"], ans: 2, exp: "Niveles donde los vendedores consideran que el activo está 'caro' y comienzan a vender." },
+                    { q: "El precio viene subiendo, hace un pequeño descanso hacia abajo y vuelve a subir. Ese descanso se llama:", opts: ["Crash de mercado", "Retroceso o Pullback", "Vela elefante"], ans: 1, exp: "Los pullbacks son zonas ideales para comprar y seguir la tendencia alcista." },
+                    { q: "En tendencia bajista, ¿qué operaciones tienen mayor probabilidad de éxito?", opts: ["Comprar CALL en cada caída", "Esperar un rebote al alza (techo) y comprar PUT", "No operar nunca"], ans: 1, exp: "En tendencia bajista, se busca aprovechar las caídas (PUT) en las resistencias." },
+                    { q: "Si el mercado está Lateral (encajonado). ¿Qué se recomienda al novato?", opts: ["Operar con todo el capital", "Esperar (WAIT) a que rompa el cajón con fuerza", "Comprar CALL y PUT al mismo tiempo"], ans: 1, exp: "El dinero grande se hace en las tendencias. Los rangos atrapan el dinero de los impacientes." },
+                    { q: "¿Cómo confirmas que una tendencia alcista terminó?", opts: ["Cuando hace una sola vela roja", "Cuando rompe su último 'Bajo más alto' hacia abajo", "Cuando son las 12 PM"], ans: 1, exp: "La estructura de la escalera se rompe. El mercado ya no tiene fuerza para hacer un piso más alto." }
+                ]
+            },
+            {
+                title: "Nivel 4: Promedios Móviles (La Estrategia)",
+                lesson: "Utilizamos el SMA 20 (Promedio de 20 periodos) como 'cinta transportadora' a corto plazo, y el SMA 200 como el 'gran muro' a largo plazo.",
+                questions: [
+                    { q: "¿Qué significa SMA?", opts: ["Super Market Analysis", "Simple Moving Average (Promedio Móvil Simple)", "Sistema de Medición Alcista"], ans: 1, exp: "Es el precio promedio de las últimas 'X' velas dibujado como una línea." },
+                    { q: "Si el precio de las velas está POR ENCIMA de la línea azul (SMA 20), indica:", opts: ["Tendencia Bajista", "Fuerza Alcista a corto plazo", "Mercado cerrado"], ans: 1, exp: "Estar sobre la 20 indica que el momentum actual es positivo." },
+                    { q: "Si el precio está POR DEBAJO de la línea amarilla (SMA 200), indica:", opts: ["Fuerza Alcista a largo plazo", "Fuerza Bajista a largo plazo", "Que debes comprar CALL urgente"], ans: 1, exp: "La SMA 200 divide el mercado. Por debajo, estamos en territorio de Osos." },
+                    { q: "El 'Setup' clásico de compra al alza (CALL) es:", opts: ["Precio lejos de la 20", "Retroceso y rebote justo sobre la SMA 20 con vela verde", "Cruce por debajo de la 200"], ans: 1, exp: "La SMA 20 actúa como un trampolín (soporte dinámico) en tendencias alcistas." },
+                    { q: "El precio se aleja muchísimo de la SMA 20 subiendo verticalmente. ¿Es buen momento para comprar CALL?", opts: ["Sí, hay mucha fuerza", "No, el precio tiende a regresar al promedio como un elástico", "Da igual"], ans: 1, exp: "Comprar muy lejos de la 20 (sobrecompra) es peligroso. Mejor esperar a que retroceda a la línea." },
+                    { q: "Ves que la SMA 20 cruza POR ENCIMA de la SMA 200. Se le conoce como:", opts: ["Cruce de la Muerte", "Cruce Dorado (Golden Cross), señal de gran tendencia alcista", "Error de lectura"], ans: 1, exp: "Es una confirmación de que la tendencia a corto plazo se alinea al alza con la de largo plazo." },
+                    { q: "El precio venía cayendo, llega a la SMA 200 y deja un Martillo (mecha inferior). ¿Qué es la 200 ahí?", opts: ["Un soporte mayor muy fuerte", "Una resistencia débil", "Nada importante"], ans: 0, exp: "La SMA 200 es uno de los niveles más respetados por las instituciones." },
+                    { q: "En tendencia bajista fuerte, la SMA 20 actúa como:", opts: ["Piso (Soporte)", "Techo dinámico (Resistencia)", "Línea neutral"], ans: 1, exp: "El precio sube, choca con la 20 por debajo, y vuelve a caer." },
+                    { q: "¿Qué significa que el precio atraviese la SMA 20 hacia abajo con una Vela Elefante roja?", opts: ["Es una trampa", "Posible cambio de momentum a bajista", "Señal de compra fuerte"], ans: 1, exp: "Romper la 20 con fuerza y volumen indica que los Toros perdieron el control a corto plazo." },
+                    { q: "Si las líneas SMA 20 y SMA 200 están completamente planas y enredadas con el precio:", opts: ["Comprar CALL", "Comprar PUT", "Mercado en rango, NO operar (Wait)"], ans: 2, exp: "Promedios planos significan ausencia de tendencia. Guarda tu capital." }
+                ]
+            },
+            {
+                title: "Nivel 5: Horarios de Nueva York y Gaps",
+                lesson: "No todos los minutos del mercado valen lo mismo. Saber CUÁNDO operar te salvará de muchas trampas institucionales.",
+                questions: [
+                    { q: "¿A qué hora (Hora del Este - NY) abre el mercado de acciones?", opts: ["08:00 AM", "09:30 AM", "10:30 AM"], ans: 1, exp: "La campana suena exactamente a las 9:30 AM EST." },
+                    { q: "Cardona recomienda precaución entre las 9:30 y las 10:00 AM. ¿Por qué?", opts: ["No hay volumen", "Alta volatilidad y falsos movimientos (trampas de apertura)", "Las gráficas no cargan bien"], ans: 1, exp: "Las instituciones ejecutan órdenes acumuladas, causando sacudidas violentas en ambas direcciones." },
+                    { q: "¿Qué es el horario de almuerzo o 'Midday' (12:00 PM a 2:00 PM)?", opts: ["El mejor momento para operar", "Horario lento, bajo volumen y falso rompimientos", "Hora de mayores ganancias"], ans: 1, exp: "Los traders de Wall Street salen a almorzar. Menos liquidez genera movimientos erráticos." },
+                    { q: "¿Qué es un GAP en el gráfico?", opts: ["Un error de plataforma", "Un salto en el precio entre el cierre de ayer y la apertura de hoy (un hueco sin velas)", "Una vela muy gorda"], ans: 1, exp: "Ocurren por noticias o ganancias (Earnings) anunciadas cuando el mercado estaba cerrado." },
+                    { q: "Si una acción cierra a $100 y hoy abre en $110 dejando un hueco. Es un:", opts: ["Gap Down", "Gap Up (Alcista)", "Pullback"], ans: 1, exp: "Un Gap Up muestra euforia compradora previa a la apertura del mercado." },
+                    { q: "Si abre con un gran Gap Up (alcista). ¿Debes comprar CALL de inmediato a las 9:30 AM?", opts: ["Sí, para no quedarme fuera", "No, los profesionales suelen vender para tomar ganancias, creando una caída (Sell-off)", "Siempre"], ans: 1, exp: "Comprar en la apertura tras un Gap es muy arriesgado. Espera a ver si el precio se sostiene." },
+                    { q: "La hora final del mercado (3:00 PM a 4:00 PM) suele caracterizarse por:", opts: ["Movimientos muy lentos", "Entrada de volumen institucional cerrando o abriendo posiciones", "Caídas siempre"], ans: 1, exp: "La última hora 'Power Hour' suele definir el sentimiento para el día siguiente." },
+                    { q: "Si haces Day Trading (comprar y vender el mismo día), ¿qué debes hacer antes de las 4:00 PM?", opts: ["Cerrar tus posiciones con opciones", "Mantenerlas para mañana siempre", "Comprar más"], ans: 0, exp: "El Day Trader cierra antes de la campana para evitar el riesgo de un Gap adverso al día siguiente." },
+                    { q: "Esperar a las 10:00 AM te permite:", opts: ["Ver si el mercado rompió el alto o bajo de la primera media hora", "Perder oportunidades", "Aburrirte"], ans: 0, exp: "A las 10 AM la tendencia real del día suele definirse tras sacudir a los impacientes." },
+                    { q: "Una acción hace un Gap Down (abre muy abajo), pero la primera vela es una Elefante Verde gigante. ¿Qué indica?", opts: ["Los compradores consideran que abrió muy barato y compran agresivamente", "Seguirá cayendo seguro", "No significa nada"], ans: 0, exp: "Es un patrón de reversión común. El miedo extremo se transforma en oportunidad de compra." }
+                ]
+            },
+            {
+                title: "Nivel 6: Psicología del Trader y Gestión",
+                lesson: "El 80% del trading es mental. Sin disciplina, la mejor estrategia del mundo fracasará. Aquí se forjan los profesionales.",
+                questions: [
+                    { q: "Ves una vela gigante subiendo sin parar y entras rápido porque sientes que te quedas fuera. Eso es:", opts: ["Estrategia avanzada", "FOMO (Fear Of Missing Out)", "Análisis técnico"], ans: 1, exp: "El FOMO te hace comprar en la cima (caro). La disciplina te hace esperar el retroceso." },
+                    { q: "Acabas de perder en una operación. Sientes rabia y entras en otra de inmediato con más dinero para recuperar. Esto se llama:", opts: ["Venganza (Revenge Trading)", "Gestión de riesgo", "Promediar a la baja"], ans: 0, exp: "Operar por venganza nubla el juicio y es la principal causa de quemar cuentas." },
+                    { q: "¿Qué es un Stop Loss (Físico o mental)?", opts: ["Un indicador", "Tu límite de pérdida máxima permitida por operación", "Un botón para ganar"], ans: 1, exp: "Aceptar la pérdida rápido y pequeña te permite vivir para operar otro día." },
+                    { q: "Tienes una operación ganadora. Sube $100, luego baja a $50, sube a $120. ¿Qué emoción debes controlar?", opts: ["Miedo", "Avaricia y necesidad de tener la razón todo el tiempo", "Tristeza"], ans: 1, exp: "Saber tomar ganancias y no dejar que una operación ganadora se vuelva perdedora requiere controlar la avaricia." },
+                    { q: "Llevas 2 horas mirando el gráfico y el mercado está lateral, sin cumplir tus reglas. ¿Qué haces?", opts: ["Opero igual por aburrimiento", "No hago nada, protejo mi capital", "Cambio de temporalidad hasta encontrar algo"], ans: 1, exp: "En el trading, NO operar también es una posición. Proteger el capital es la regla #1." },
+                    { q: "Un trader novato acierta 3 operaciones seguidas y se siente invencible, aumentando su riesgo drásticamente. ¿Qué sesgo es?", opts: ["Exceso de confianza (Overconfidence)", "Disciplina", "Setup perfecto"], ans: 0, exp: "El mercado humilla rápido a los arrogantes. Mantén tu tamaño de posición constante." },
+                    { q: "¿Cuál es el riesgo recomendado por operación para un novato?", opts: ["El 50% de la cuenta", "Nunca más del 1% al 3% del capital total", "Todo o nada"], ans: 1, exp: "Si arriesgas el 2%, necesitas equivocarte 50 veces seguidas para quebrar. Te da margen para aprender." },
+                    { q: "Tu plan dice 'Comprar en el rebote de la 20'. El precio no llega a la 20 pero sube. ¿Qué debes pensar?", opts: ["'Soy un tonto, debí entrar'", "'Mi disciplina está intacta, opero mi plan, no mis emociones'", "Romper el plan la próxima vez"], ans: 1, exp: "Habrá miles de oportunidades. Romper tus reglas, aunque ganes, crea malos hábitos." },
+                    { q: "¿Cuál es el mayor enemigo del trader?", opts: ["El mercado de NY", "Uno mismo (emociones e indisciplina)", "Los algoritmos"], ans: 1, exp: "Tú tomas las decisiones. El mercado solo hace lo que tiene que hacer." },
+                    { q: "Para sobrevivir a largo plazo, debes ver el trading como:", opts: ["Un casino para ganar rápido", "Un negocio que requiere gestión de riesgo constante", "Un pasatiempo"], ans: 1, exp: "Trátalo como un negocio: cuida los costos (pérdidas) y deja correr los ingresos (ganancias)." }
+                ]
+            }
+        ];
+
+        // ==========================================
+        // ESTADO DEL JUEGO
+        // ==========================================
+        let currentLevel = 0;
+        let currentQuestion = 0;
+        const appDiv = document.getElementById('app');
+
+        // ==========================================
+        // MOTOR DE GRÁFICOS DINÁMICOS
+        // ==========================================
+        const questionVisuals = [
+            ['elefante-verde', 'elefante-rojo', 'cuerpo', 'vela-verde', 'vela-roja', 'tres-verdes', 'doji', 'envolvente-bajista', 'envolvente-alcista', 'elefante-volumen'],
+            ['mecha-inferior', 'mecha-superior', 'martillo', 'mecha-soporte', 'mecha-agotamiento', 'doji-volatilidad', 'falso-rompimiento', 'apertura-trampas', 'martillo-valido', 'mecha-sup-psico'],
+            ['tendencia-alcista', 'tendencia-bajista', 'rango', 'regla-oro', 'soporte', 'resistencia', 'pullback', 'operar-bajista', 'lateral', 'fin-alcista'],
+            ['sma-def', 'precio-encima-20', 'precio-debajo-200', 'setup-call', 'lejos-20', 'golden-cross', 'rebote-200', 'techo-20', 'rompe-20', 'sma-planas'],
+            ['hora-ny', 'apertura-trampas', 'midday', 'gap-def', 'gap-up', 'sell-off', 'power-hour', 'day-trading', 'esperar-10', 'gap-down-rev'],
+            ['fomo', 'revenge', 'stop-loss', 'avaricia', 'no-operar', 'overconfidence', 'riesgo', 'disciplina', 'enemigo', 'negocio']
+        ];
+
+        function drawCandle(open, close, high, low) {
+            const isGreen = close >= open;
+            const color = isGreen ? 'bg-green-500' : 'bg-red-500';
+            const shadowColor = isGreen ? 'shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'shadow-[0_0_8px_rgba(239,68,68,0.4)]';
+            const top = Math.max(open, close);
+            const bottom = Math.min(open, close);
+            const bodyHeight = Math.max(top - bottom, 2); 
+            return `
+                <div class="relative w-5 mx-1.5 h-full flex flex-col justify-end items-center group">
+                    <div class="absolute w-0.5 ${color} z-0" style="bottom: ${low}%; height: ${high - low}%;"></div>
+                    <div class="absolute w-full ${color} ${shadowColor} border border-gray-900 rounded-sm z-10 transition-transform group-hover:scale-110" style="bottom: ${bottom}%; height: ${bodyHeight}%;"></div>
+                </div>
+            `;
+        }
+
+        function drawLine(type, level) {
+            let color = type === 'sma20' ? 'bg-blue-500' : (type === 'sma200' ? 'bg-yellow-500' : (type === 'support' ? 'bg-green-500' : 'bg-red-500'));
+            let label = type === 'sma20' ? 'SMA 20' : (type === 'sma200' ? 'SMA 200' : (type === 'support' ? 'Soporte' : 'Resistencia'));
+            return `
+                <div class="absolute w-full h-0.5 ${color} opacity-70 z-0" style="bottom: ${level}%;">
+                    <span class="absolute right-2 -top-5 text-[10px] font-bold ${type==='sma20'?'text-blue-400':(type==='sma200'?'text-yellow-400':(type==='support'?'text-green-400':'text-red-400'))}">${label}</span>
+                </div>
+            `;
+        }
+
+        function wrapChart(content) {
+            return `<div class="bg-grid w-full h-32 relative flex items-end justify-center overflow-hidden border-b border-gray-700 pb-2">${content}</div>`;
+        }
+
+        const chartDictionary = {
+            'elefante-verde': () => wrapChart(drawCandle(10, 90, 95, 5)),
+            'elefante-rojo': () => wrapChart(drawCandle(90, 10, 95, 5)),
+            'cuerpo': () => wrapChart(drawCandle(30, 70, 90, 10) + '<div class="absolute left-1/2 ml-5 bottom-[45%] text-xs text-white bg-blue-600 px-2 rounded flex items-center shadow-lg"><i class="fas fa-arrow-left mr-1"></i> Cuerpo</div>'),
+            'vela-verde': () => wrapChart(drawCandle(20, 80, 90, 10) + '<div class="absolute right-4 top-4 text-xs text-green-400 font-bold">$105 Cierre</div><div class="absolute right-4 bottom-4 text-xs text-green-400 font-bold">$100 Apertura</div>'),
+            'vela-roja': () => wrapChart(drawCandle(80, 20, 90, 10) + '<div class="absolute right-4 top-4 text-xs text-red-400 font-bold">$50 Apertura</div><div class="absolute right-4 bottom-4 text-xs text-red-400 font-bold">$45 Cierre</div>'),
+            'tres-verdes': () => wrapChart(drawCandle(10,30,35,5) + drawCandle(32,55,60,25) + drawCandle(57,85,90,50)),
+            'doji': () => wrapChart(drawCandle(50, 50, 85, 15)),
+            'envolvente-bajista': () => wrapChart(drawCandle(30,50,60,20) + drawCandle(80,10,90,5)),
+            'envolvente-alcista': () => wrapChart(drawCandle(70,50,80,40) + drawCandle(20,90,95,10)),
+            'elefante-volumen': () => wrapChart(drawCandle(15,85,90,10) + '<div class="absolute bottom-0 w-8 bg-blue-500/30 h-10 border-t border-blue-400"></div><span class="absolute bottom-1 text-[10px] text-blue-300">Volumen</span>'),
+            
+            'mecha-inferior': () => wrapChart(drawCandle(60, 70, 75, 10) + '<div class="absolute right-4 bottom-4 text-xs text-green-400"><i class="fas fa-arrow-up"></i> Rechazo</div>'),
+            'mecha-superior': () => wrapChart(drawCandle(40, 30, 90, 25) + '<div class="absolute right-4 top-4 text-xs text-red-400">Rechazo <i class="fas fa-arrow-down"></i></div>'),
+            'martillo': () => wrapChart(drawCandle(35, 45, 50, 10)),
+            'mecha-soporte': () => wrapChart(drawLine('support', 25) + drawCandle(70,40,75,35) + drawCandle(38,45,50,15)),
+            'mecha-agotamiento': () => wrapChart(drawCandle(20,50,60,10) + drawCandle(52,65,95,45)),
+            'doji-volatilidad': () => wrapChart(drawCandle(50,50,90,10)),
+            'falso-rompimiento': () => wrapChart(drawLine('support', 35) + drawCandle(40,38,45,10) + '<div class="absolute left-1/2 ml-4 bottom-[15%] text-[10px] text-yellow-400 bg-gray-800 px-1 rounded border border-yellow-500">Trampa</div>'),
+            'apertura-trampas': () => wrapChart(drawCandle(50,55,95,5) + '<span class="absolute top-2 left-2 text-xs text-yellow-400 font-mono bg-gray-800 px-1 rounded border border-yellow-600">Alta Volatilidad</span>'),
+            'martillo-valido': () => wrapChart(drawLine('support', 20) + drawCandle(80,60,85,55) + drawCandle(58,35,65,30) + drawCandle(28,35,40,10)),
+            'mecha-sup-psico': () => wrapChart(drawCandle(40,30,85,20)),
+            
+            'tendencia-alcista': () => wrapChart(drawCandle(20,35,40,15) + drawCandle(30,25,35,20) + drawCandle(27,50,55,20) + drawCandle(45,35,50,30) + drawCandle(38,65,70,35)),
+            'tendencia-bajista': () => wrapChart(drawCandle(80,65,85,60) + drawCandle(70,75,80,65) + drawCandle(72,50,75,45) + drawCandle(55,60,65,50) + drawCandle(58,35,60,30)),
+            'rango': () => wrapChart(drawLine('resistencia', 80) + drawLine('support', 20) + drawCandle(25,60,70,20) + drawCandle(65,30,75,25) + drawCandle(35,70,75,30) + drawCandle(75,25,85,20)),
+            'regla-oro': () => wrapChart('<i class="fas fa-crown text-5xl text-yellow-500"></i><span class="absolute bottom-4 font-bold text-yellow-400">Trend is your friend</span>'),
+            'soporte': () => wrapChart(drawLine('support', 20) + drawCandle(60,35,65,30) + drawCandle(30,25,40,15) + drawCandle(25,50,55,20)),
+            'resistencia': () => wrapChart(drawLine('resistencia', 80) + drawCandle(40,65,70,35) + drawCandle(70,75,85,60) + drawCandle(75,50,80,45)),
+            'pullback': () => wrapChart(drawCandle(20,40,45,15) + drawCandle(42,65,70,35) + drawCandle(60,50,65,45) + drawCandle(52,80,85,45)),
+            'operar-bajista': () => wrapChart(drawLine('resistencia', 70) + drawCandle(30,50,55,25) + drawCandle(55,65,75,50) + drawCandle(65,35,70,30) + '<i class="fas fa-arrow-down absolute top-[65%] right-4 text-red-500 animate-bounce"></i>'),
+            'lateral': () => wrapChart(drawLine('resistencia', 70) + drawLine('support', 30) + drawCandle(35,60,65,30) + drawCandle(60,40,65,35) + drawCandle(45,35,50,30)),
+            'fin-alcista': () => wrapChart(drawCandle(30,50,55,25) + drawCandle(45,35,50,30) + drawCandle(35,60,65,30) + drawCandle(55,20,60,15) + drawLine('support', 35)),
+            
+            'sma-def': () => wrapChart('<svg class="absolute w-full h-full left-0 top-0 z-0 pointer-events-none" preserveAspectRatio="none" viewBox="0 0 100 100"><path d="M 0 60 Q 50 60 80 30 T 100 20" fill="transparent" stroke="#3b82f6" stroke-width="2"/></svg>' + drawCandle(20,40,45,15) + drawCandle(45,55,60,40) + drawCandle(55,70,75,50)),
+            'precio-encima-20': () => wrapChart(drawLine('sma20', 30) + drawCandle(40,60,65,35) + drawCandle(62,75,80,55)),
+            'precio-debajo-200': () => wrapChart(drawLine('sma200', 70) + drawCandle(60,40,65,35) + drawCandle(40,25,45,20)),
+            'setup-call': () => wrapChart(drawLine('sma20', 40) + drawCandle(70,50,75,45) + drawCandle(50,42,55,38) + drawCandle(42,65,70,40)),
+            'lejos-20': () => wrapChart(drawLine('sma20', 20) + drawCandle(40,60,65,35) + drawCandle(62,90,95,55) + '<i class="fas fa-exclamation-triangle absolute top-2 right-2 text-yellow-500 text-xl animate-pulse"></i>'),
+            'golden-cross': () => wrapChart('<svg class="absolute w-full h-full left-0 top-0 z-0 pointer-events-none" preserveAspectRatio="none" viewBox="0 0 100 100"><path d="M 0 80 Q 40 80 60 50 T 100 20" fill="transparent" stroke="#3b82f6" stroke-width="3"/><path d="M 0 20 Q 40 20 60 50 T 100 80" fill="transparent" stroke="#f59e0b" stroke-width="3"/></svg>'),
+            'rebote-200': () => wrapChart(drawLine('sma200', 30) + drawCandle(70,40,75,35) + drawCandle(40,32,45,15) + drawCandle(45,60,65,40)),
+            'techo-20': () => wrapChart(drawLine('sma20', 60) + drawCandle(30,50,55,25) + drawCandle(50,58,65,45) + drawCandle(55,35,60,30)),
+            'rompe-20': () => wrapChart(drawLine('sma20', 50) + drawCandle(70,80,85,65) + drawCandle(75,30,80,25)),
+            'sma-planas': () => wrapChart(drawLine('sma20', 52) + drawLine('sma200', 48) + drawCandle(40,60,65,35) + drawCandle(60,40,65,35)),
+            
+            'hora-ny': () => wrapChart('<i class="fas fa-bell text-5xl text-yellow-500 animate-pulse"></i><span class="absolute bottom-4 font-mono text-xl text-white">09:30 AM</span>'),
+            'midday': () => wrapChart(drawCandle(50,52,55,48) + drawCandle(52,49,54,46) + drawCandle(49,51,53,47) + '<span class="absolute top-2 left-2 text-xs text-gray-400">12:00 PM</span><i class="fas fa-coffee absolute right-4 top-[40%] text-gray-500 text-3xl"></i>'),
+            'gap-def': () => wrapChart(drawCandle(20,40,45,15) + '<div class="w-8 flex flex-col justify-center items-center h-full"><i class="fas fa-arrow-up text-blue-500 opacity-50"></i></div>' + drawCandle(60,80,85,55)),
+            'gap-up': () => wrapChart(drawCandle(20,30,35,15) + '<div class="w-8 flex justify-center items-center h-full"><div class="border-l-2 border-dashed border-green-500 h-1/2"></div></div>' + drawCandle(60,75,80,55)),
+            'sell-off': () => wrapChart(drawCandle(20,30,35,15) + '<div class="w-4"></div>' + drawCandle(70,40,75,35) + drawCandle(40,20,45,15)),
+            'power-hour': () => wrapChart('<i class="fas fa-bolt text-5xl text-yellow-500"></i><span class="absolute bottom-4 font-mono text-white text-sm">3:00 PM - 4:00 PM</span>'),
+            'day-trading': () => wrapChart('<i class="fas fa-calendar-day text-5xl text-green-500"></i><span class="absolute bottom-4 text-xs text-green-400">Cerrar antes del cierre</span>'),
+            'esperar-10': () => wrapChart('<i class="fas fa-hourglass-half text-5xl text-blue-500"></i><span class="absolute bottom-4 font-mono text-white text-sm">10:00 AM</span>'),
+            'gap-down-rev': () => wrapChart(drawCandle(80,70,85,65) + '<div class="w-8 flex justify-center items-center h-full"><div class="border-l-2 border-dashed border-red-500 h-1/2"></div></div>' + drawCandle(20,60,65,15)),
+            
+            'fomo': () => wrapChart(drawCandle(20,40,45,15) + drawCandle(42,85,90,35) + drawCandle(85,30,90,25) + '<i class="fas fa-face-dizzy absolute top-4 right-4 text-red-500 text-3xl"></i>'),
+            'revenge': () => wrapChart('<i class="fas fa-fire text-5xl text-red-500"></i><span class="absolute bottom-4 text-xs font-bold text-red-400">Revenge Trading</span>'),
+            'stop-loss': () => wrapChart(drawCandle(70,50,75,45) + drawCandle(50,30,55,25) + drawLine('resistencia', 25) + '<span class="absolute left-4 bottom-8 text-xs text-red-400 bg-red-900 px-1 rounded border border-red-500">Stop Loss</span>'),
+            'avaricia': () => wrapChart('<i class="fas fa-hand-holding-dollar text-5xl text-green-400"></i>'),
+            'no-operar': () => wrapChart(drawCandle(45,55,60,40) + drawCandle(55,45,60,40) + '<i class="fas fa-pause-circle absolute top-4 right-4 text-gray-400 text-3xl"></i>'),
+            'overconfidence': () => wrapChart('<i class="fas fa-user-astronaut text-5xl text-blue-400"></i>'),
+            'riesgo': () => wrapChart('<i class="fas fa-percent text-5xl text-blue-400"></i><span class="absolute bottom-4 font-mono text-white text-sm bg-blue-900 px-2 rounded">Max 1% - 3%</span>'),
+            'disciplina': () => wrapChart('<i class="fas fa-clipboard-check text-5xl text-green-500"></i>'),
+            'enemigo': () => wrapChart('<i class="fas fa-brain text-5xl text-purple-500"></i><span class="absolute bottom-4 font-bold text-purple-400">Tú eres tu rival</span>'),
+            'negocio': () => wrapChart('<i class="fas fa-briefcase text-5xl text-gray-400"></i>')
+        };
+
+        // ==========================================
+        // INTEGRACIÓN DE GEMINI API (Mentor AI)
+        // ==========================================
+        async function fetchFromGemini(prompt, systemInstruction) {
+            const apiKey = ""; 
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: { parts: [{ text: systemInstruction }] }
+            };
+
+            const retries = [1000, 2000, 4000, 8000];
+            for (let attempt = 0; attempt <= retries.length; attempt++) {
+                try {
+                    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const data = await response.json();
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text || "No pude generar una respuesta clara.";
+                } catch (error) {
+                    if (attempt === retries.length) return "Error de conexión con el Mentor AI. Verifica tu red.";
+                    await new Promise(resolve => setTimeout(resolve, retries[attempt]));
+                }
+            }
+        }
+
+        function toggleAIModal() {
+            soundClick();
+            const modal = document.getElementById('ai-modal');
+            if (modal) {
+                modal.classList.toggle('hidden');
+                modal.classList.toggle('flex');
+            }
+        }
+
+        async function askMentorAI() {
+            const inputEl = document.getElementById('ai-input');
+            const historyEl = document.getElementById('ai-chat-history');
+            const question = inputEl.value.trim();
+            if (!question) return;
+
+            soundClick();
+            inputEl.value = '';
+            
+            historyEl.innerHTML += `<div class="flex justify-end fade-in"><div class="bg-purple-900/40 p-3 rounded-xl rounded-tr-none border border-purple-800/50 text-sm text-gray-200 max-w-[85%] shadow-sm">${question}</div></div>`;
+            historyEl.scrollTop = historyEl.scrollHeight;
+
+            const loadingId = 'loading-' + Date.now();
+            historyEl.innerHTML += `<div id="${loadingId}" class="bg-gray-800 p-3 rounded-xl rounded-tl-none border border-gray-700 text-sm text-gray-400 w-fit fade-in shadow-sm"><i class="fas fa-circle-notch fa-spin mr-2 text-purple-400"></i> Analizando...</div>`;
+            historyEl.scrollTop = historyEl.scrollHeight;
+
+            const lvlData = courseData[currentLevel];
+            const qData = lvlData.questions[currentQuestion];
+            const systemInstruction = `Eres un experto mentor de trading en español. Alumno principiante.
+Nivel actual: "${lvlData.title}". Pregunta actual que intenta resolver: "${qData.q}".
+Responde directo en español con metáforas fáciles. Máximo 2 párrafos. Termina con un consejo de psicología. No le des la respuesta correcta directamente si pregunta por ella.`;
+
+            const responseText = await fetchFromGemini(question, systemInstruction);
+
+            const loadingEl = document.getElementById(loadingId);
+            if(loadingEl) loadingEl.remove();
+            
+            initAudio(); playTone(800, 'sine', 0.1, 0.05); setTimeout(() => playTone(1200, 'sine', 0.15, 0.05), 100);
+            
+            historyEl.innerHTML += `<div class="bg-gray-800 p-3 rounded-xl rounded-tl-none border border-purple-500/30 text-sm text-gray-200 max-w-[90%] fade-in shadow-md">${responseText.replace(/\n/g, '<br>')}</div>`;
+            historyEl.scrollTop = historyEl.scrollHeight;
+        }
+
+        // ==========================================
+        // MOTOR DE RENDERIZADO (Vistas)
+        // ==========================================
+
+        function renderHeader() {
+            const progressPct = Math.round((currentQuestion / 10) * 100);
+            return `
+                <div class="bg-gray-800 p-4 shadow-md flex justify-between items-center shrink-0 z-10">
+                    <div class="font-bold text-lg text-blue-400 truncate w-1/2" title="${courseData[currentLevel]?.title || ''}">
+                        <i class="fas fa-graduation-cap mr-2"></i>Nivel ${currentLevel + 1}/6
+                    </div>
+                    <div class="flex flex-col items-end w-1/2">
+                        <span class="text-xs text-gray-400 font-semibold mb-1">Progreso Nivel: ${currentQuestion}/10</span>
+                        <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                            <div class="bg-blue-500 h-full transition-all duration-300 ease-out" style="width: ${progressPct}%"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderStartScreen() {
+            appDiv.innerHTML = `
+                <div class="flex-1 flex flex-col items-center justify-center p-6 text-center bg-gray-900 fade-in relative overflow-hidden">
+                    <div class="absolute top-0 left-0 w-full h-full bg-grid opacity-10"></div>
+                    <i class="fas fa-chart-pie text-6xl text-blue-500 mb-6 drop-shadow-[0_0_15px_rgba(59,130,246,0.5)]"></i>
+                    <h1 class="text-3xl font-bold mb-2">Academia de Trading</h1>
+                    <p class="text-gray-400 mb-6 text-sm max-w-sm">6 Niveles. 60 Preguntas. Para aprobar un nivel necesitas <span class="text-green-400 font-bold">100% de aciertos</span>. Un solo error y repites el nivel.</p>
+                    
+                    <button onclick="startCourse()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 px-6 rounded-xl shadow-[0_0_20px_rgba(37,99,235,0.4)] transition transform hover:scale-105 active:scale-95 text-lg z-10">
+                        <i class="fas fa-play mr-2"></i> Comenzar Curso
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderLevelIntro() {
+            const data = courseData[currentLevel];
+            appDiv.innerHTML = `
+                ${renderHeader()}
+                <div class="flex-1 flex flex-col items-center justify-center p-6 text-center bg-gray-900 fade-in relative">
+                    <h2 class="text-2xl font-bold text-white mb-4 text-blue-400">${data.title}</h2>
+                    <div class="bg-gray-800 border border-gray-700 p-5 rounded-2xl shadow-lg mb-8 text-gray-300 text-sm leading-relaxed">
+                        <i class="fas fa-book-open text-blue-500 text-2xl mb-3"></i><br>
+                        ${data.lesson}
+                    </div>
+                    <button onclick="renderQuestion()" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-4 rounded-xl shadow-lg transition active:scale-95 text-lg">
+                        Iniciar Prueba <i class="fas fa-arrow-right ml-2"></i>
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderQuestion() {
+            const lvlData = courseData[currentLevel];
+            const qData = lvlData.questions[currentQuestion];
+            const chartKey = questionVisuals[currentLevel][currentQuestion];
+            const chartHtml = chartDictionary[chartKey] ? chartDictionary[chartKey]() : '';
+            
+            appDiv.innerHTML = `
+                ${renderHeader()}
+                <div class="flex-1 overflow-y-auto pb-20 relative fade-in bg-gray-900">
+                    
+                    ${chartHtml}
+
+                    <div class="p-5">
+                        <span class="bg-blue-900 text-blue-300 text-xs font-bold px-2 py-1 rounded uppercase tracking-wider mb-3 inline-block">Pregunta ${currentQuestion + 1} de 10</span>
+                        <h3 class="text-lg font-medium text-white mb-6 leading-relaxed">${qData.q}</h3>
+
+                        <div class="space-y-3">
+                            ${qData.opts.map((opt, i) => `
+                                <button onclick="handleAnswer(${i})" class="w-full text-left bg-gray-800 hover:bg-gray-700 border border-gray-600 p-4 rounded-xl shadow-sm transition active:scale-[0.98] group flex items-center">
+                                    <div class="w-8 h-8 rounded-full bg-gray-700 text-gray-400 flex items-center justify-center mr-3 font-bold group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">${String.fromCharCode(65 + i)}</div>
+                                    <span class="font-medium text-sm text-gray-200">${opt}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <!-- Botón Flotante de Mentor IA -->
+                    <button onclick="toggleAIModal()" class="fixed bottom-6 right-1/2 translate-x-[12rem] bg-purple-600 hover:bg-purple-500 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-[0_0_15px_rgba(147,51,234,0.6)] z-20 transition transform hover:scale-110 active:scale-95">
+                        <i class="fas fa-sparkles"></i>
+                    </button>
+
+                    <!-- Modal Mentor IA -->
+                    <div id="ai-modal" class="hidden absolute inset-0 bg-gray-950/95 z-50 flex-col p-4 backdrop-blur-sm">
+                        <div class="flex justify-between items-center mb-4 mt-2 border-b border-gray-800 pb-2">
+                            <h3 class="text-lg font-bold text-purple-400"><i class="fas fa-robot mr-2"></i> ✨ Mentor AI</h3>
+                            <button onclick="toggleAIModal()" class="text-gray-400 hover:text-white p-2"><i class="fas fa-times text-xl"></i></button>
+                        </div>
+                        <div id="ai-chat-history" class="flex-1 overflow-y-auto mb-4 space-y-3 bg-gray-900 p-4 rounded-xl border border-gray-800">
+                            <div class="bg-gray-800 p-3 rounded-xl rounded-tl-none border border-gray-700 text-sm text-gray-200">
+                                ¿Dudas con la Pregunta ${currentQuestion + 1}? Escribe aquí y te guiaré sin darte la respuesta exacta.
+                            </div>
+                        </div>
+                        <div class="flex gap-2 shrink-0">
+                            <input type="text" id="ai-input" placeholder="Pregunta al mentor..." class="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none" onkeypress="if(event.key === 'Enter') askMentorAI()">
+                            <button onclick="askMentorAI()" class="bg-purple-600 px-5 py-3 rounded-xl"><i class="fas fa-paper-plane"></i></button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function handleAnswer(selectedIndex) {
+            const qData = courseData[currentLevel].questions[currentQuestion];
+            const isCorrect = (selectedIndex === qData.ans);
+            const chartKey = questionVisuals[currentLevel][currentQuestion];
+            const chartHtml = chartDictionary[chartKey] ? chartDictionary[chartKey]() : '';
+            
+            if (isCorrect) soundSuccess();
+            else soundError();
+
+            appDiv.innerHTML = `
+                ${renderHeader()}
+                <div class="flex-1 flex flex-col p-6 fade-in bg-gray-900 overflow-y-auto">
+                    <div class="text-center mb-4 mt-2 shrink-0">
+                        <i class="fas ${isCorrect ? 'fa-check-circle text-green-500 animate-bounce' : 'fa-times-circle text-red-500 shake'} text-5xl mb-2"></i>
+                        <h2 class="text-2xl font-bold ${isCorrect ? 'text-green-400' : 'text-red-400'}">${isCorrect ? '¡Correcto!' : 'Respuesta Incorrecta'}</h2>
+                    </div>
+
+                    <div class="rounded-xl overflow-hidden border border-gray-700 mb-4 shadow-lg shrink-0">
+                        ${chartHtml}
+                    </div>
+
+                    <div class="bg-gray-800 border border-gray-700 rounded-xl p-4 shadow-lg mb-6 text-sm text-gray-200 text-center shrink-0">
+                        <p class="font-bold text-white mb-2">Explicación:</p>
+                        <p>${qData.exp}</p>
+                    </div>
+
+                    ${isCorrect ? `
+                        <button onclick="nextStep()" class="w-full bg-blue-600 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 text-lg shrink-0 mb-4">
+                            ${currentQuestion === 9 ? 'Completar Nivel <i class="fas fa-trophy ml-2"></i>' : 'Siguiente Pregunta <i class="fas fa-arrow-right ml-2"></i>'}
+                        </button>
+                    ` : `
+                        <div class="bg-red-900/30 border border-red-800 rounded-xl p-4 mb-6 text-sm text-red-200 text-center shrink-0">
+                            <i class="fas fa-exclamation-triangle mr-2"></i>La regla de oro exige 100% de aciertos. Debes reiniciar este nivel.
+                        </div>
+                        <button onclick="restartLevel()" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 text-lg shrink-0 mb-4">
+                            <i class="fas fa-redo mr-2"></i> Reiniciar Nivel ${currentLevel + 1}
+                        </button>
+                    `}
+                </div>
+            `;
+        }
+
+        function nextStep() {
+            soundClick();
+            currentQuestion++;
+            if (currentQuestion >= 10) {
+                currentLevel++;
+                currentQuestion = 0;
+                if (currentLevel >= courseData.length) {
+                    renderCourseComplete();
+                } else {
+                    renderLevelComplete();
+                }
+            } else {
+                renderQuestion();
+            }
+        }
+
+        function restartLevel() {
+            soundClick();
+            currentQuestion = 0;
+            renderLevelIntro();
+        }
+
+        function renderLevelComplete() {
+            soundSuccess(); setTimeout(soundSuccess, 300);
+            appDiv.innerHTML = `
+                <div class="flex-1 flex flex-col items-center justify-center p-6 text-center bg-gray-900 fade-in">
+                    <i class="fas fa-shield-check text-6xl text-green-400 mb-6 animate-pulse"></i>
+                    <h1 class="text-3xl font-bold mb-2 text-white">¡Nivel Dominado!</h1>
+                    <p class="text-gray-400 mb-8 text-sm">Lograste el 100% de aciertos en el Nivel ${currentLevel}. Tu disciplina está mejorando.</p>
+                    
+                    <button onclick="renderLevelIntro()" class="w-full bg-blue-600 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 text-lg">
+                        Ir al Nivel ${currentLevel + 1} <i class="fas fa-arrow-right ml-2"></i>
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderCourseComplete() {
+            soundSuccess(); setTimeout(soundSuccess, 400); setTimeout(soundSuccess, 800);
+            appDiv.innerHTML = `
+                <div class="flex-1 flex flex-col items-center justify-center p-6 text-center bg-gray-900 fade-in relative">
+                    <div class="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
+                    <i class="fas fa-crown text-7xl text-yellow-500 mb-6 animate-bounce"></i>
+                    <h1 class="text-4xl font-bold mb-2 text-yellow-400">TRADER PROFESIONAL</h1>
+                    <p class="text-gray-300 mb-8 text-sm px-4">¡Felicidades! Has respondido correctamente 60 preguntas estrictas. Conoces la lectura de velas, tendencias, promedios móviles, horarios y tienes la psicología requerida.</p>
+                    
+                    <div class="bg-gray-800 p-5 rounded-2xl w-full border border-gray-700 mb-8 z-10">
+                        <p class="text-sm text-gray-400 italic">"La paciencia paga. Protege tu capital, opera tu plan y el dinero vendrá como consecuencia."</p>
+                    </div>
+
+                    <button onclick="startCourse()" class="w-full bg-gray-700 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 z-10">
+                        <i class="fas fa-redo mr-2"></i> Volver a Entrenar
+                    </button>
+                </div>
+            `;
+        }
+
+        function startCourse() {
+            soundClick();
+            initAudio();
+            currentLevel = 0;
+            currentQuestion = 0;
+            renderLevelIntro();
+        }
+
+        window.onload = renderStartScreen;
+
+    </script>
+</body>
+</html>
